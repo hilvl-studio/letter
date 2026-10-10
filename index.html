@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>letter</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      background: #0b0c10;
+      color: #f5f1e6;
+      font-family: "Helvetica Neue", Helvetica, Arial, "Noto Sans", "Noto Sans CJK SC",
+                   "Noto Sans Arabic", "Hiragino Sans", "PingFang SC", sans-serif;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+    }
+
+    .phrase {
+      position: absolute;
+      transform: translate(-50%, -50%) scale(0.85);
+      white-space: nowrap;
+      line-height: 1;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: #f5f1e6;
+      text-shadow: 0 0 8px rgba(212, 180, 131, 0.2);
+      opacity: 0;
+      transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+      pointer-events: none;
+    }
+
+    .phrase.show {
+      opacity: 0.92;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    #stage.complete .phrase.show {
+      text-shadow: 0 0 10px rgba(212, 180, 131, 0.35);
+    }
+
+    #glow {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: min(92vw, 900px);
+      height: min(60vh, 500px);
+      transform: translate(-50%, -50%);
+      background: radial-gradient(closest-side, rgba(212, 180, 131, 0.10), transparent 72%);
+      opacity: 0;
+      transition: opacity 3s ease;
+      pointer-events: none;
+    }
+
+    #glow.on {
+      opacity: 1;
+    }
+
+    /* Smaller screens: no letter-spacing, softer glow */
+    @media (max-width: 600px) {
+      .phrase {
+        letter-spacing: 0;
+        text-shadow: 0 0 4px rgba(212, 180, 131, 0.18);
+      }
+      #stage.complete .phrase.show {
+        text-shadow: 0 0 5px rgba(212, 180, 131, 0.3);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage" role="img" aria-label="43:70"></div>
+  <div id="glow"></div>
+
+  <script>
+    (() => {
+      // weight: relative frequency. Russian, English, French and Arabic dominate.
+      const PHRASES = [
+        { text: "I love you",      weight: 4 },
+        { text: "Je t'aime",       weight: 4 },
+        { text: "Я тебя люблю",    weight: 4 },
+        { text: "أحبك",            weight: 4 },
+        { text: "Te quiero",       weight: 1 },
+        { text: "Ich liebe dich",  weight: 1 },
+        { text: "Ti amo",          weight: 1 },
+        { text: "Eu te amo",       weight: 1 },
+        { text: "我爱你",           weight: 1 },
+        { text: "愛してる",          weight: 1 },
+        { text: "사랑해",            weight: 1 },
+        { text: "मैं तुमसे प्यार करता हूँ", weight: 1 },
+        { text: "Seni seviyorum",  weight: 1 },
+        { text: "Σ' αγαπώ",        weight: 1 },
+        { text: "Nakupenda",       weight: 1 },
+        { text: "Anh yêu em",      weight: 1 },
+        { text: "Ik hou van jou",  weight: 1 },
+        { text: "Jag älskar dig",  weight: 1 },
+        { text: "Kocham cię",      weight: 1 },
+        { text: "Aku cinta kamu",  weight: 1 },
+        { text: "Ek is lief vir jou", weight: 1 }
+      ];
+
+      // Curated palette: ivory, muted rose/coral, champagne gold, pastel tones.
+      const PALETTE = [
+        "#f5f1e6", // ivory
+        "#e8a598", // muted rose / coral
+        "#d4b483", // champagne gold
+        "#cfc6e8", // pastel lavender
+        "#b8d8d0", // pastel sage mint
+        "#f2d7c9", // soft peach
+        "#c9a7a0"  // dusty rose
+      ];
+
+      const TARGET = "43:70";
+      const FONT_FAMILY = '"Helvetica Neue", Helvetica, Arial, "Noto Sans", "Noto Sans CJK SC", "Noto Sans Arabic", sans-serif';
+      const REVEAL_MS = 9000;          // total time over which phrases appear at random
+      const MOBILE_BREAKPOINT = 600;   // px
+      const MIN_SCALE = 0.3;           // a phrase may shrink to 30% of its base size to fit a stroke
+      const RESIZE_DEBOUNCE_MS = 300;
+      const HEIGHT_JITTER_PX = 120;    // ignore mobile URL-bar show/hide height changes
+
+      const stage = document.getElementById("stage");
+      const glow = document.getElementById("glow");
+      const maskCanvas = document.createElement("canvas");
+      const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
+
+      let timers = [];
+      let resizeTimer = null;
+      let lastW = 0;
+      let lastH = 0;
+
+      const rand = (a, b) => a + Math.random() * (b - a);
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const clear = () => { timers.forEach(clearTimeout); timers = []; };
+      const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+
+      function shuffle(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+      }
+
+      // Weighted random choice from a list of items with a `weight` property.
+      function pickWeighted(items) {
+        let total = 0;
+        for (const it of items) total += it.weight;
+        let r = Math.random() * total;
+        for (const it of items) {
+          r -= it.weight;
+          if (r <= 0) return it;
+        }
+        return items[items.length - 1];
+      }
+
+      // Base font size. Phones get a much smaller font and denser grid.
+      function fontSizeFor(vw, vh) {
+        if (vw < MOBILE_BREAKPOINT) {
+          return clamp(vw / 50, 6, 8);
+        }
+        return clamp(Math.min(vh / 38, vw / 26), 7, 18);
+      }
+
+      // Build a mask of the target text, uniformly scaled (proportions preserved).
+      function buildMask(vw, vh) {
+        maskCanvas.width = vw;
+        maskCanvas.height = vh;
+        mctx.clearRect(0, 0, vw, vh);
+
+        const refPx = 200;
+        mctx.font = `900 ${refPx}px ${FONT_FAMILY}`;
+        const m = mctx.measureText(TARGET);
+        const tw = m.width;
+        const th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+        // Single uniform scale factor: whichever dimension is the limit wins.
+        const scale = Math.min((vw * 0.86) / tw, (vh * 0.5) / th);
+        const px = refPx * scale;
+
+        mctx.font = `900 ${px}px ${FONT_FAMILY}`;
+        mctx.textAlign = "center";
+        mctx.textBaseline = "middle";
+        mctx.fillStyle = "#fff";
+        mctx.fillText(TARGET, vw / 2, vh / 2);
+
+        const data = mctx.getImageData(0, 0, vw, vh).data;
+        return {
+          isInside(x, y) {
+            const ix = Math.round(x), iy = Math.round(y);
+            if (ix < 0 || iy < 0 || ix >= vw || iy >= vh) return false;
+            return data[(iy * vw + ix) * 4 + 3] > 127;
+          }
+        };
+      }
+
+      // Compute every static slot where a phrase can sit inside the strokes.
+      // A phrase that doesn't fit a stroke at full size is shrunk (down to MIN_SCALE)
+      // so every language still gets a slot. Neighbours never share a language.
+      function computePlacements(vw, vh) {
+        const fontPx = fontSizeFor(vw, vh);
+        const isMobile = vw < MOBILE_BREAKPOINT;
+        const gapPx = Math.max(1.5, fontPx * 0.2);
+        const rowH = fontPx * (isMobile ? 1.05 : 1.3);
+        const sampleStep = isMobile ? 1 : 2;
+        const mask = buildMask(vw, vh);
+
+        mctx.font = `500 ${fontPx}px ${FONT_FAMILY}`;
+        const candidates = PHRASES.map((p) => ({
+          lang: p.text,
+          text: p.text,
+          weight: p.weight,
+          baseW: mctx.measureText(p.text).width
+        }));
+
+        // Smallest width a phrase can occupy (at MIN_SCALE) - runs shorter than this are unusable.
+        const minUsable = Math.min(...candidates.map((c) => c.baseW)) * MIN_SCALE + gapPx;
+
+        const placements = [];
+        let prevRow = [];
+
+        for (let y = rowH / 2; y < vh; y += rowH) {
+          const currRow = [];
+
+          // Horizontal runs of "inside" samples on this row.
+          const runs = [];
+          let runStart = null;
+          for (let x = 0; x <= vw; x += sampleStep) {
+            const inside = x < vw && mask.isInside(x, y);
+            if (inside && runStart === null) runStart = x;
+            if (!inside && runStart !== null) {
+              if (x - runStart >= minUsable) runs.push([runStart, x]);
+              runStart = null;
+            }
+          }
+
+          for (const [xs, xe] of runs) {
+            let cursor = xs;
+            let lastLang = null;
+
+            while (true) {
+              const remaining = xe - cursor;
+              if (remaining < minUsable) break;
+
+              // For each language, the scale needed to fit the remaining run (capped at 1).
+              const options = [];
+              for (const c of candidates) {
+                const s = Math.min(1, (remaining - gapPx) / c.baseW);
+                if (s >= MIN_SCALE) options.push({ c, s });
+              }
+              if (options.length === 0) break;
+
+              // Prefer: different from left neighbour and from overlapping phrases above.
+              let ok = options.filter(({ c, s }) => {
+                const w = c.baseW * s + gapPx;
+                return c.lang !== lastLang &&
+                  !prevRow.some((p) => p.lang === c.lang && p.x0 < cursor + w && p.x1 > cursor);
+              });
+              // Fallback: only the horizontal rule.
+              if (ok.length === 0) ok = options.filter(({ c }) => c.lang !== lastLang);
+              // Last resort.
+              if (ok.length === 0) ok = options;
+
+              const choice = pickWeighted(ok.map((o) => ({ ...o, weight: o.c.weight })));
+              const { c, s } = choice;
+              const w = c.baseW * s + gapPx;
+              const centerX = cursor + (w - gapPx) / 2;
+              placements.push({ text: c.text, x: centerX, y, fontPx: fontPx * s });
+              currRow.push({ x0: cursor, x1: cursor + w, lang: c.lang });
+
+              lastLang = c.lang;
+              cursor += w;
+            }
+          }
+
+          prevRow = currRow;
+        }
+
+        return placements;
+      }
+
+      function render({ animate }) {
+        clear();
+        stage.innerHTML = "";
+        stage.classList.remove("complete");
+        glow.classList.remove("on");
+
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        lastW = vw;
+        lastH = vh;
+
+        const placements = shuffle(computePlacements(vw, vh));
+
+        const frag = document.createDocumentFragment();
+        const els = placements.map((p) => {
+          const el = document.createElement("span");
+          el.className = "phrase";
+          el.textContent = p.text;
+          el.style.left = p.x + "px";
+          el.style.top = p.y + "px";
+          el.style.fontSize = p.fontPx.toFixed(2) + "px";
+          el.style.color = pick(PALETTE);
+          frag.appendChild(el);
+          return el;
+        });
+        stage.appendChild(frag);
+
+        if (!animate) {
+          els.forEach((el) => el.classList.add("show"));
+          stage.classList.add("complete");
+          glow.classList.add("on");
+          return;
+        }
+
+        // Force layout so the opacity transition runs from the hidden state.
+        void stage.offsetWidth;
+
+        els.forEach((el) => {
+          later(() => el.classList.add("show"), rand(0, REVEAL_MS));
+        });
+
+        later(() => {
+          stage.classList.add("complete");
+          glow.classList.add("on");
+        }, REVEAL_MS + 1000);
+      }
+
+      // Re-layout on rotation or window resize. Ignore small height changes caused
+      // by mobile browser toolbars appearing or hiding.
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          const widthChanged = window.innerWidth !== lastW;
+          const heightChanged = Math.abs(window.innerHeight - lastH) > HEIGHT_JITTER_PX;
+          if (widthChanged || heightChanged) render({ animate: false });
+        }, RESIZE_DEBOUNCE_MS);
+      });
+
+      document.body.addEventListener("click", () => render({ animate: true }));
+
+      render({ animate: true });
+    })();
+  </script>
+</body>
+</html>
