@@ -2,8 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0709" />
   <title>letter</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri&family=EB+Garamond:ital,wght@1,500&family=Noto+Serif+Devanagari:wght@500&family=Noto+Serif+JP:wght@500&family=Noto+Serif+KR:wght@500&family=Noto+Serif+SC:wght@500&family=Nunito:wght@900&display=swap" />
+
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -13,346 +19,652 @@
     }
 
     body {
-      background: #0b0c10;
-      color: #f5f1e6;
-      font-family: "Helvetica Neue", Helvetica, Arial, "Noto Sans", "Noto Sans CJK SC",
-                   "Noto Sans Arabic", "Hiragino Sans", "PingFang SC", sans-serif;
-      cursor: pointer;
+      background:
+        radial-gradient(120% 90% at 50% 42%, #1c1216 0%, #120c0f 38%, #0a0709 70%, #050405 100%);
+      background-color: #0a0709;
+      color: #f6efe2;
+      cursor: default;
       user-select: none;
       -webkit-user-select: none;
-      -webkit-font-smoothing: antialiased;
       -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
+      touch-action: none;
     }
 
-    #stage {
+    #scene {
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
-    .phrase {
-      position: absolute;
-      transform: translate(-50%, -50%) scale(0.85);
-      white-space: nowrap;
-      line-height: 1;
-      font-weight: 500;
-      letter-spacing: 0.02em;
-      color: #f5f1e6;
-      text-shadow: 0 0 8px rgba(212, 180, 131, 0.2);
-      opacity: 0;
-      transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
-      pointer-events: none;
-    }
-
-    .phrase.show {
-      opacity: 0.92;
-      transform: translate(-50%, -50%) scale(1);
-    }
-
-    #stage.complete .phrase.show {
-      text-shadow: 0 0 10px rgba(212, 180, 131, 0.35);
-    }
-
-    #glow {
+    /* Fine film grain over everything */
+    body::after {
+      content: "";
       position: fixed;
-      left: 50%;
-      top: 50%;
-      width: min(92vw, 900px);
-      height: min(60vh, 500px);
-      transform: translate(-50%, -50%);
-      background: radial-gradient(closest-side, rgba(212, 180, 131, 0.10), transparent 72%);
-      opacity: 0;
-      transition: opacity 3s ease;
+      inset: 0;
       pointer-events: none;
+      opacity: 0.06;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
     }
 
-    #glow.on {
-      opacity: 1;
-    }
-
-    /* Smaller screens: no letter-spacing, softer glow */
-    @media (max-width: 600px) {
-      .phrase {
-        letter-spacing: 0;
-        text-shadow: 0 0 4px rgba(212, 180, 131, 0.18);
-      }
-      #stage.complete .phrase.show {
-        text-shadow: 0 0 5px rgba(212, 180, 131, 0.3);
-      }
+    /* Soft vignette */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background: radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
     }
   </style>
 </head>
 <body>
-  <div id="stage" role="img" aria-label="43:70"></div>
-  <div id="glow"></div>
+  <canvas id="scene" role="img" aria-label="43:70 — “I love you” in many languages"></canvas>
 
   <script>
     (() => {
+      // ───────────────────────────── content ─────────────────────────────
+
       // weight: relative frequency. Russian, English, French and Arabic dominate.
       const PHRASES = [
-        { text: "I love you",      weight: 4 },
-        { text: "Je t'aime",       weight: 4 },
-        { text: "Я тебя люблю",    weight: 4 },
-        { text: "أحبك",            weight: 4 },
-        { text: "Te quiero",       weight: 1 },
-        { text: "Ich liebe dich",  weight: 1 },
-        { text: "Ti amo",          weight: 1 },
-        { text: "Eu te amo",       weight: 1 },
-        { text: "我爱你",           weight: 1 },
-        { text: "愛してる",          weight: 1 },
-        { text: "사랑해",            weight: 1 },
-        { text: "मैं तुमसे प्यार करता हूँ", weight: 1 },
-        { text: "Seni seviyorum",  weight: 1 },
-        { text: "Σ' αγαπώ",        weight: 1 },
-        { text: "Nakupenda",       weight: 1 },
-        { text: "Anh yêu em",      weight: 1 },
-        { text: "Ik hou van jou",  weight: 1 },
-        { text: "Jag älskar dig",  weight: 1 },
-        { text: "Kocham cię",      weight: 1 },
-        { text: "Aku cinta kamu",  weight: 1 },
-        { text: "Ek is lief vir jou", weight: 1 }
+        { text: "I love you",              weight: 4, script: "latin" },
+        { text: "Je t'aime",               weight: 4, script: "latin" },
+        { text: "Я тебя люблю",            weight: 4, script: "latin" },
+        { text: "أحبك",                    weight: 4, script: "ar" },
+        { text: "Te quiero",               weight: 1, script: "latin" },
+        { text: "Ich liebe dich",          weight: 1, script: "latin" },
+        { text: "Ti amo",                  weight: 1, script: "latin" },
+        { text: "Eu te amo",               weight: 1, script: "latin" },
+        { text: "我爱你",                   weight: 1, script: "sc" },
+        { text: "愛してる",                  weight: 1, script: "jp" },
+        { text: "사랑해",                    weight: 1, script: "kr" },
+        { text: "मैं तुमसे प्यार करता हूँ",  weight: 1, script: "deva" },
+        { text: "Seni seviyorum",          weight: 1, script: "latin" },
+        { text: "Σ' αγαπώ",                weight: 1, script: "latin" },
+        { text: "Nakupenda",               weight: 1, script: "latin" },
+        { text: "Anh yêu em",              weight: 1, script: "latin" },
+        { text: "Ik hou van jou",          weight: 1, script: "latin" },
+        { text: "Jag älskar dig",          weight: 1, script: "latin" },
+        { text: "Kocham cię",              weight: 1, script: "latin" },
+        { text: "Aku cinta kamu",          weight: 1, script: "latin" },
+        { text: "Ek is lief vir jou",      weight: 1, script: "latin" }
       ];
 
-      // Curated palette: ivory, muted rose/coral, champagne gold, pastel tones.
+      // Typeface per script. k = optical size correction so scripts feel equal.
+      const SCRIPTS = {
+        latin: { style: "italic", weight: 500, k: 1.1,  family: '"EB Garamond", "Cormorant Garamond", Georgia, "Times New Roman", serif' },
+        ar:    { style: "normal", weight: 400, k: 1.15, family: '"Amiri", "Noto Naskh Arabic", "Geeza Pro", serif' },
+        sc:    { style: "normal", weight: 500, k: 0.9,  family: '"Noto Serif SC", "Songti SC", "STSong", serif' },
+        jp:    { style: "normal", weight: 500, k: 0.9,  family: '"Noto Serif JP", "Hiragino Mincho ProN", serif' },
+        kr:    { style: "normal", weight: 500, k: 0.9,  family: '"Noto Serif KR", "AppleMyungjo", serif' },
+        deva:  { style: "normal", weight: 500, k: 0.92, family: '"Noto Serif Devanagari", "Kohinoor Devanagari", serif' }
+      };
+
+      // Warm night palette: ivory, champagne, rose, blush, mauve, lavender, sage.
       const PALETTE = [
-        "#f5f1e6", // ivory
-        "#e8a598", // muted rose / coral
-        "#d4b483", // champagne gold
-        "#cfc6e8", // pastel lavender
-        "#b8d8d0", // pastel sage mint
-        "#f2d7c9", // soft peach
-        "#c9a7a0"  // dusty rose
+        { hex: "#f6efe2", weight: 3 },
+        { hex: "#ecd3a4", weight: 3 },
+        { hex: "#eaa99c", weight: 2.2 },
+        { hex: "#f3cbc1", weight: 2 },
+        { hex: "#cfa3b7", weight: 1.4 },
+        { hex: "#cbc3ea", weight: 1 },
+        { hex: "#bcdcd2", weight: 0.7 }
       ];
 
       const TARGET = "43:70";
-      const FONT_FAMILY = '"Helvetica Neue", Helvetica, Arial, "Noto Sans", "Noto Sans CJK SC", "Noto Sans Arabic", sans-serif';
-      const REVEAL_MS = 9000;          // total time over which phrases appear at random
-      const MOBILE_BREAKPOINT = 600;   // px
-      const MIN_SCALE = 0.3;           // a phrase may shrink to 30% of its base size to fit a stroke
-      const RESIZE_DEBOUNCE_MS = 300;
-      const HEIGHT_JITTER_PX = 120;    // ignore mobile URL-bar show/hide height changes
+      const SHAPE_FONT = '"Nunito", "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
 
-      const stage = document.getElementById("stage");
-      const glow = document.getElementById("glow");
+      // ───────────────────────────── tuning ─────────────────────────────
+
+      const MOBILE_BREAKPOINT = 600;
+      const MIN_SCALE = 0.32;            // a phrase may shrink to fit a narrow stroke
+      const RESIZE_DEBOUNCE_MS = 250;
+      const HEIGHT_JITTER_PX = 120;      // ignore mobile URL-bar show/hide
+      const SPRING_K = 42;               // spring stiffness pulling phrases home
+      const SPRING_C = 9;                // damping
+      const HEARTBEAT = 1.15;            // seconds per beat
+      const SHIMMER_EVERY = 7.5;         // seconds between light sweeps
+      const SHIMMER_DUR = 3.2;
+      const WHITE = [255, 248, 236];
+
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d");
       const maskCanvas = document.createElement("canvas");
       const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
+      const glowCanvas = document.createElement("canvas");
+      const gctx = glowCanvas.getContext("2d");
 
-      let timers = [];
-      let resizeTimer = null;
-      let lastW = 0;
-      let lastH = 0;
+      let W = 0, H = 0, DPR = 1;
+      let items = [], leaving = [], ripples = [], stars = [], bokeh = [];
+      let introStart = 0, introEnd = 0, leaveStart = 0;
+      let projMin = 0, projMax = 1;
+      let pointer = null;
+      let ready = false;
+      let lastT = performance.now() / 1000;
+      let lastW = 0, lastH = 0, resizeTimer = null;
+      let lastTap = { t: 0, x: 0, y: 0 };
+
+      // ───────────────────────────── helpers ─────────────────────────────
 
       const rand = (a, b) => a + Math.random() * (b - a);
-      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
       const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-      const clear = () => { timers.forEach(clearTimeout); timers = []; };
-      const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+      const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
+      const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const fontFor = (st, px) => `${st.style} ${st.weight} ${px.toFixed(2)}px ${st.family}`;
 
-      function shuffle(arr) {
-        for (let i = arr.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [arr[i], arr[j]] = [arr[j], arr[i]];
-        }
-        return arr;
-      }
-
-      // Weighted random choice from a list of items with a `weight` property.
-      function pickWeighted(items) {
+      function pickWeighted(list) {
         let total = 0;
-        for (const it of items) total += it.weight;
+        for (const it of list) total += it.weight;
         let r = Math.random() * total;
-        for (const it of items) {
-          r -= it.weight;
-          if (r <= 0) return it;
-        }
-        return items[items.length - 1];
+        for (const it of list) { r -= it.weight; if (r <= 0) return it; }
+        return list[list.length - 1];
       }
 
-      // Base font size. Phones get a much smaller font and denser grid.
+      // Two soft thumps, like a heart: lub-dub.
+      function beat(t) {
+        const p = t % HEARTBEAT;
+        const g = (m, s) => Math.exp(-(((p - m) / s) ** 2));
+        return g(0.12, 0.055) + 0.55 * g(0.34, 0.065);
+      }
+
+      // ───────────────────────────── canvas setup ─────────────────────────────
+
+      function setupCanvas() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        lastW = W;
+        lastH = H;
+      }
+
+      function makeSprite(rgb) {
+        const s = 64, c = document.createElement("canvas");
+        c.width = c.height = s;
+        const g = c.getContext("2d");
+        const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+        grad.addColorStop(0, `rgba(${rgb},1)`);
+        grad.addColorStop(0.35, `rgba(${rgb},0.45)`);
+        grad.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, s, s);
+        return c;
+      }
+      const SPRITES = [makeSprite("236,190,150"), makeSprite("234,160,160"), makeSprite("205,180,235")];
+
+      function makeParticles() {
+        const mobile = W < MOBILE_BREAKPOINT;
+        stars = Array.from({ length: mobile ? 55 : 110 }, () => ({
+          x: Math.random() * W, y: Math.random() * H,
+          s: rand(0.5, 1.4), a: rand(0.08, 0.45),
+          ph: rand(0, Math.PI * 2), sp: rand(0.4, 1.6)
+        }));
+        bokeh = Array.from({ length: mobile ? 14 : 26 }, () => ({
+          x: Math.random() * W, y: Math.random() * H,
+          r: rand(8, mobile ? 34 : 56), a: rand(0.025, 0.09),
+          vx: rand(-3, 3), vy: rand(-11, -3),
+          ph: rand(0, Math.PI * 2), sprite: SPRITES[Math.floor(Math.random() * SPRITES.length)]
+        }));
+      }
+
+      // ───────────────────────────── layout ─────────────────────────────
+
       function fontSizeFor(vw, vh) {
-        if (vw < MOBILE_BREAKPOINT) {
-          return clamp(vw / 50, 6, 8);
-        }
-        return clamp(Math.min(vh / 38, vw / 26), 7, 18);
+        if (vw < MOBILE_BREAKPOINT) return clamp(vw / 60, 5.5, 7.5);
+        return clamp(Math.min(vh / 78, vw / 124), 7.5, 13);
       }
 
-      // Build a mask of the target text, uniformly scaled (proportions preserved).
+      // Rasterise the target into a mask, uniformly scaled and optically centred.
       function buildMask(vw, vh) {
         maskCanvas.width = vw;
         maskCanvas.height = vh;
         mctx.clearRect(0, 0, vw, vh);
 
-        const refPx = 200;
-        mctx.font = `900 ${refPx}px ${FONT_FAMILY}`;
+        const ref = 200;
+        mctx.font = `900 ${ref}px ${SHAPE_FONT}`;
         const m = mctx.measureText(TARGET);
-        const tw = m.width;
         const th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-        // Single uniform scale factor: whichever dimension is the limit wins.
-        const scale = Math.min((vw * 0.86) / tw, (vh * 0.5) / th);
-        const px = refPx * scale;
+        const scale = Math.min((vw * (vw < MOBILE_BREAKPOINT ? 0.94 : 0.86)) / m.width, (vh * 0.54) / th);
+        const px = ref * scale;
 
-        mctx.font = `900 ${px}px ${FONT_FAMILY}`;
+        mctx.font = `900 ${px}px ${SHAPE_FONT}`;
+        const m2 = mctx.measureText(TARGET);
+        const baseY = vh / 2 + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2;
         mctx.textAlign = "center";
-        mctx.textBaseline = "middle";
+        mctx.textBaseline = "alphabetic";
         mctx.fillStyle = "#fff";
-        mctx.fillText(TARGET, vw / 2, vh / 2);
+        mctx.fillText(TARGET, vw / 2, baseY);
 
         const data = mctx.getImageData(0, 0, vw, vh).data;
-        return {
-          isInside(x, y) {
-            const ix = Math.round(x), iy = Math.round(y);
-            if (ix < 0 || iy < 0 || ix >= vw || iy >= vh) return false;
-            return data[(iy * vw + ix) * 4 + 3] > 127;
-          }
+        const isInside = (x, y) => {
+          const ix = Math.round(x), iy = Math.round(y);
+          if (ix < 0 || iy < 0 || ix >= vw || iy >= vh) return false;
+          return data[(iy * vw + ix) * 4 + 3] > 127;
         };
+        return { isInside, px, baseY };
       }
 
-      // Compute every static slot where a phrase can sit inside the strokes.
-      // A phrase that doesn't fit a stroke at full size is shrunk (down to MIN_SCALE)
-      // so every language still gets a slot. Neighbours never share a language.
+      // A warm, layered bloom in the shape of the digits (shadow trick works everywhere).
+      function buildGlow(vw, vh, px, baseY) {
+        glowCanvas.width = vw;
+        glowCanvas.height = vh;
+        gctx.clearRect(0, 0, vw, vh);
+        gctx.font = `900 ${px}px ${SHAPE_FONT}`;
+        gctx.textAlign = "center";
+        gctx.textBaseline = "alphabetic";
+        gctx.fillStyle = "#000";
+        const off = vw + 2000;
+        gctx.shadowOffsetX = off;
+        const passes = [
+          { blur: px * 0.45, color: "rgba(200,120,110,0.45)" },
+          { blur: px * 0.18, color: "rgba(236,180,140,0.28)" },
+          { blur: px * 0.06, color: "rgba(255,220,180,0.12)" }
+        ];
+        for (const p of passes) {
+          gctx.shadowBlur = p.blur;
+          gctx.shadowColor = p.color;
+          gctx.fillText(TARGET, vw / 2 - off, baseY);
+        }
+      }
+
+      // Fill the strokes row by row with phrases. Neighbours never share a language,
+      // and each row's runs are justified so the silhouette stays crisp.
       function computePlacements(vw, vh) {
         const fontPx = fontSizeFor(vw, vh);
-        const isMobile = vw < MOBILE_BREAKPOINT;
-        const gapPx = Math.max(1.5, fontPx * 0.2);
-        const rowH = fontPx * (isMobile ? 1.05 : 1.3);
-        const sampleStep = isMobile ? 1 : 2;
+        const mobile = vw < MOBILE_BREAKPOINT;
+        const gap = Math.max(2, fontPx * 0.38);
+        const rowH = fontPx * (mobile ? 1.1 : 1.18);
+        const step = mobile ? 1 : 2;
+        const pad = fontPx * 0.22;
         const mask = buildMask(vw, vh);
+        buildGlow(vw, vh, mask.px, mask.baseY);
 
-        mctx.font = `500 ${fontPx}px ${FONT_FAMILY}`;
-        const candidates = PHRASES.map((p) => ({
-          lang: p.text,
-          text: p.text,
-          weight: p.weight,
-          baseW: mctx.measureText(p.text).width
-        }));
+        const inside = (x, y) => mask.isInside(x, y) && mask.isInside(x, y - pad) && mask.isInside(x, y + pad);
 
-        // Smallest width a phrase can occupy (at MIN_SCALE) - runs shorter than this are unusable.
-        const minUsable = Math.min(...candidates.map((c) => c.baseW)) * MIN_SCALE + gapPx;
+        const candidates = PHRASES.map((p) => {
+          const st = SCRIPTS[p.script];
+          const px = fontPx * st.k;
+          mctx.font = fontFor(st, px);
+          return { ...p, st, px, baseW: mctx.measureText(p.text).width };
+        });
+        const minUsable = Math.min(...candidates.map((c) => c.baseW)) * MIN_SCALE + gap;
 
-        const placements = [];
+        const out = [];
         let prevRow = [];
 
         for (let y = rowH / 2; y < vh; y += rowH) {
           const currRow = [];
-
-          // Horizontal runs of "inside" samples on this row.
           const runs = [];
-          let runStart = null;
-          for (let x = 0; x <= vw; x += sampleStep) {
-            const inside = x < vw && mask.isInside(x, y);
-            if (inside && runStart === null) runStart = x;
-            if (!inside && runStart !== null) {
-              if (x - runStart >= minUsable) runs.push([runStart, x]);
-              runStart = null;
+          let start = null;
+          for (let x = 0; x <= vw; x += step) {
+            const inn = x < vw && inside(x, y);
+            if (inn && start === null) start = x;
+            if (!inn && start !== null) {
+              if (x - start >= minUsable) runs.push([start, x]);
+              start = null;
             }
           }
 
           for (const [xs, xe] of runs) {
             let cursor = xs;
-            let lastLang = null;
+            let lastText = null;
+            const runItems = [];
 
             while (true) {
               const remaining = xe - cursor;
               if (remaining < minUsable) break;
 
-              // For each language, the scale needed to fit the remaining run (capped at 1).
               const options = [];
               for (const c of candidates) {
-                const s = Math.min(1, (remaining - gapPx) / c.baseW);
+                const s = Math.min(1, (remaining - gap) / c.baseW);
                 if (s >= MIN_SCALE) options.push({ c, s });
               }
-              if (options.length === 0) break;
+              if (!options.length) break;
 
-              // Prefer: different from left neighbour and from overlapping phrases above.
               let ok = options.filter(({ c, s }) => {
-                const w = c.baseW * s + gapPx;
-                return c.lang !== lastLang &&
-                  !prevRow.some((p) => p.lang === c.lang && p.x0 < cursor + w && p.x1 > cursor);
+                const w = c.baseW * s + gap;
+                return c.text !== lastText &&
+                  !prevRow.some((p) => p.text === c.text && p.x0 < cursor + w && p.x1 > cursor);
               });
-              // Fallback: only the horizontal rule.
-              if (ok.length === 0) ok = options.filter(({ c }) => c.lang !== lastLang);
-              // Last resort.
-              if (ok.length === 0) ok = options;
+              if (!ok.length) ok = options.filter(({ c }) => c.text !== lastText);
+              if (!ok.length) ok = options;
 
-              const choice = pickWeighted(ok.map((o) => ({ ...o, weight: o.c.weight })));
-              const { c, s } = choice;
-              const w = c.baseW * s + gapPx;
-              const centerX = cursor + (w - gapPx) / 2;
-              placements.push({ text: c.text, x: centerX, y, fontPx: fontPx * s });
-              currRow.push({ x0: cursor, x1: cursor + w, lang: c.lang });
-
-              lastLang = c.lang;
+              const { c, s } = pickWeighted(ok.map((o) => ({ ...o, weight: o.c.weight })));
+              const w = c.baseW * s + gap;
+              runItems.push({ c, s, x: cursor + (w - gap) / 2, y });
+              currRow.push({ x0: cursor, x1: cursor + w, text: c.text });
+              lastText = c.text;
               cursor += w;
             }
-          }
 
+            // Justify: spread leftover space evenly across the run.
+            const leftover = xe - cursor;
+            const n = runItems.length;
+            runItems.forEach((r, i) => {
+              r.x += leftover * (i + 0.5) / n;
+              out.push({ text: r.c.text, st: r.c.st, px: r.c.px * r.s, x: r.x, y: r.y });
+            });
+          }
           prevRow = currRow;
         }
-
-        return placements;
+        return out;
       }
 
-      function render({ animate }) {
-        clear();
-        stage.innerHTML = "";
-        stage.classList.remove("complete");
-        glow.classList.remove("on");
+      // ───────────────────────────── weaving ─────────────────────────────
 
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        lastW = vw;
-        lastH = vh;
+      function weave(mode) {
+        const now = performance.now() / 1000;
+        const placements = computePlacements(W, H);
+        const cx = W / 2, cy = H / 2;
+        const diag = Math.hypot(W, H);
+        const palette = PALETTE.map((p) => ({ ...p, rgb: hexToRgb(p.hex) }));
 
-        const placements = shuffle(computePlacements(vw, vh));
+        projMin = Infinity; projMax = -Infinity;
+        let end = 0;
 
-        const frag = document.createDocumentFragment();
-        const els = placements.map((p) => {
-          const el = document.createElement("span");
-          el.className = "phrase";
-          el.textContent = p.text;
-          el.style.left = p.x + "px";
-          el.style.top = p.y + "px";
-          el.style.fontSize = p.fontPx.toFixed(2) + "px";
-          el.style.color = pick(PALETTE);
-          frag.appendChild(el);
-          return el;
+        items = placements.map((p) => {
+          const rgb = pickWeighted(palette).rgb;
+          let sx = p.x, sy = p.y, delay, dur, rot0 = 0, sc0 = 1, curve = 0;
+
+          if (mode === "full") {
+            const ang = Math.atan2(p.y - cy, p.x - cx) + rand(-1, 1);
+            const r0 = diag * rand(0.5, 0.85);
+            sx = cx + Math.cos(ang) * r0;
+            sy = cy + Math.sin(ang) * r0;
+            delay = rand(0, 3.6);
+            dur = rand(2.2, 3.2);
+            rot0 = rand(-0.9, 0.9);
+            sc0 = rand(0.35, 0.75);
+            curve = rand(-0.3, 0.3) * Math.hypot(p.x - sx, p.y - sy);
+          } else {
+            const spread = reduceMotion ? 0 : 14;
+            sx = p.x + rand(-spread, spread);
+            sy = p.y + rand(-spread, spread);
+            delay = rand(0, reduceMotion ? 0.4 : 0.7);
+            dur = rand(0.9, 1.3);
+            sc0 = reduceMotion ? 1 : 0.92;
+          }
+          end = Math.max(end, delay + dur);
+
+          const dx = p.x - sx, dy = p.y - sy, len = Math.hypot(dx, dy) || 1;
+          const proj = p.x * 0.94 + p.y * 0.34;
+          projMin = Math.min(projMin, proj);
+          projMax = Math.max(projMax, proj);
+
+          return {
+            text: p.text, font: fontFor(p.st, p.px),
+            tx: p.x, ty: p.y, sx, sy, nx: -dy / len, ny: dx / len, curve,
+            rot0, sc0, delay, dur, rgb, proj,
+            ox: 0, oy: 0, vx: 0, vy: 0, h: 0, flash: 0, landed: false,
+            flashOnLand: mode === "full" ? 0.85 : 0.25
+          };
         });
-        stage.appendChild(frag);
 
-        if (!animate) {
-          els.forEach((el) => el.classList.add("show"));
-          stage.classList.add("complete");
-          glow.classList.add("on");
-          return;
+        // Grouping by font string keeps canvas state changes to a minimum.
+        items.sort((a, b) => (a.font < b.font ? -1 : a.font > b.font ? 1 : 0));
+
+        introStart = now;
+        introEnd = now + end;
+        ready = true;
+      }
+
+      // Old phrases drift outward and fade while a fresh weave gathers in.
+      function reweave() {
+        const now = performance.now() / 1000;
+        const cx = W / 2, cy = H / 2;
+        leaving = items.map((it) => {
+          const x = it.tx + it.ox, y = it.ty + it.oy;
+          const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1;
+          return { text: it.text, font: it.font, x, y, dx: dx / d, dy: dy / d, rgb: it.rgb, rot: rand(-0.6, 0.6) };
+        });
+        leaveStart = now;
+        weave("full");
+        for (const it of items) it.delay += 0.5;
+        introEnd += 0.5;
+      }
+
+      // ───────────────────────────── drawing ─────────────────────────────
+
+      function drawSky(t, dt) {
+        ctx.fillStyle = "#f6e7d0";
+        for (const s of stars) {
+          const tw = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
+          ctx.globalAlpha = s.a * tw;
+          ctx.fillRect(s.x, s.y, s.s, s.s);
         }
 
-        // Force layout so the opacity transition runs from the hidden state.
-        void stage.offsetWidth;
-
-        els.forEach((el) => {
-          later(() => el.classList.add("show"), rand(0, REVEAL_MS));
-        });
-
-        later(() => {
-          stage.classList.add("complete");
-          glow.classList.add("on");
-        }, REVEAL_MS + 1000);
+        ctx.globalCompositeOperation = "lighter";
+        for (const b of bokeh) {
+          if (!reduceMotion) {
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+          }
+          if (b.y < -b.r * 2) { b.y = H + b.r * 2; b.x = Math.random() * W; }
+          if (b.x < -b.r * 2) b.x = W + b.r * 2;
+          if (b.x > W + b.r * 2) b.x = -b.r * 2;
+          ctx.globalAlpha = b.a * (0.6 + 0.4 * Math.sin(t * 0.5 + b.ph));
+          const d = b.r * 2;
+          ctx.drawImage(b.sprite, b.x - b.r, b.y - b.r, d, d);
+        }
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
       }
 
-      // Re-layout on rotation or window resize. Ignore small height changes caused
-      // by mobile browser toolbars appearing or hiding.
+      function drawGlow(t, prog, comp, bt) {
+        const a = 0.22 * prog + comp * (0.38 + 0.32 * bt);
+        if (a <= 0.001) return;
+        const s = 1 + 0.014 * bt * comp;
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(s, s);
+        ctx.translate(-W / 2, -H / 2);
+        ctx.globalAlpha = a;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.drawImage(glowCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+
+      function drawPhrases(t, dt, comp, bt) {
+        const mobile = W < MOBILE_BREAKPOINT;
+        const R = mobile ? 70 : 115;
+        const PUSH = mobile ? 650 : 900;
+        const cx = W / 2, cy = H / 2;
+        const hb = 1 + 0.004 * bt * comp;
+        const k = DPR * hb;
+
+        // Light sweep position (diagonal), only once the word is complete.
+        let front = null;
+        if (comp > 0 && !reduceMotion) {
+          const since = t - introEnd;
+          const w = (since % SHIMMER_EVERY) / SHIMMER_DUR;
+          if (w <= 1) front = lerp(projMin - 260, projMax + 260, easeInOutSine(w));
+        }
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        let curFont = "";
+
+        for (const it of items) {
+          const p = (t - introStart - it.delay) / it.dur;
+          if (p <= 0) continue;
+          const q = Math.min(1, p);
+          const e = easeOutCubic(q);
+          if (q >= 1 && !it.landed) { it.landed = true; it.flash = it.flashOnLand; }
+
+          const bend = Math.sin(Math.PI * e) * it.curve;
+          const bx = lerp(it.sx, it.tx, e) + it.nx * bend;
+          const by = lerp(it.sy, it.ty, e) + it.ny * bend;
+          const rot = it.rot0 * (1 - e);
+          const sc = lerp(it.sc0, 1, e);
+          const aIntro = smoothstep(0, 0.4, q);
+
+          // Pointer: phrases lean away and warm up.
+          let fx = 0, fy = 0, hT = 0;
+          if (pointer && !reduceMotion) {
+            const dx = it.tx + it.ox - pointer.x, dy = it.ty + it.oy - pointer.y;
+            const d = Math.hypot(dx, dy);
+            if (d < R) {
+              const f = (1 - d / R) ** 2;
+              const inv = d > 0.01 ? 1 / d : 0;
+              fx = dx * inv * PUSH * f;
+              fy = dy * inv * PUSH * f;
+              hT = f;
+            }
+          }
+          it.vx += (-SPRING_K * it.ox - SPRING_C * it.vx + fx) * dt;
+          it.vy += (-SPRING_K * it.oy - SPRING_C * it.vy + fy) * dt;
+          it.ox += it.vx * dt;
+          it.oy += it.vy * dt;
+          it.h += (hT - it.h) * Math.min(1, dt * 6);
+          it.flash *= Math.exp(-dt * 1.5);
+
+          const sh = front === null ? 0 : Math.exp(-(((it.proj - front) / 95) ** 2));
+          const b = clamp(sh * 0.8 + it.h * 0.9 + it.flash, 0, 1);
+          const mix = b * 0.7;
+          const r = Math.round(lerp(it.rgb[0], WHITE[0], mix));
+          const g = Math.round(lerp(it.rgb[1], WHITE[1], mix));
+          const bl = Math.round(lerp(it.rgb[2], WHITE[2], mix));
+
+          const x = bx + it.ox, y = by + it.oy;
+          const s = sc * (1 + 0.05 * sh + 0.08 * it.h);
+          const cos = Math.cos(rot) * s * k, sin = Math.sin(rot) * s * k;
+
+          if (it.font !== curFont) { ctx.font = it.font; curFont = it.font; }
+          ctx.fillStyle = `rgb(${r},${g},${bl})`;
+          ctx.globalAlpha = aIntro * (0.8 + 0.2 * b);
+          ctx.setTransform(cos, sin, -sin, cos, DPR * (cx + hb * (x - cx)), DPR * (cy + hb * (y - cy)));
+          ctx.fillText(it.text, 0, 0);
+        }
+
+        // Previous weave, drifting away.
+        if (leaving.length) {
+          const p = Math.max(0, (t - leaveStart) / 1.1);
+          if (p >= 1) leaving = [];
+          else {
+            const e = easeOutCubic(p);
+            ctx.globalAlpha = (1 - p) ** 2 * 0.85;
+            for (const l of leaving) {
+              const x = l.x + l.dx * e * 90, y = l.y + l.dy * e * 90 - e * 20;
+              const rot = l.rot * e, s = (1 - 0.3 * e) * DPR;
+              if (l.font !== curFont) { ctx.font = l.font; curFont = l.font; }
+              ctx.fillStyle = `rgb(${l.rgb[0]},${l.rgb[1]},${l.rgb[2]})`;
+              ctx.setTransform(Math.cos(rot) * s, Math.sin(rot) * s, -Math.sin(rot) * s, Math.cos(rot) * s, x * DPR, y * DPR);
+              ctx.fillText(l.text, 0, 0);
+            }
+          }
+        }
+
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        ctx.globalAlpha = 1;
+      }
+
+      // Click/tap: a ring of light that nudges phrases as it passes.
+      function drawRipples(t) {
+        const maxR = Math.hypot(W, H) * 0.55;
+        ripples = ripples.filter((rp) => t - rp.t0 < 1.8);
+        for (const rp of ripples) {
+          const p = clamp((t - rp.t0) / 1.8, 0, 1);
+          const r = easeOutCubic(p) * maxR;
+
+          if (!reduceMotion) {
+            for (const it of items) {
+              const dx = it.tx - rp.x, dy = it.ty - rp.y;
+              const d = Math.hypot(dx, dy);
+              if (d >= rp.r && d < r) {
+                const f = Math.pow(1 - d / maxR, 1.5);
+                const inv = d > 0.01 ? 1 / d : 0;
+                it.vx += dx * inv * 240 * f;
+                it.vy += dy * inv * 240 * f;
+                it.flash = Math.max(it.flash, 0.55 * f);
+              }
+            }
+          }
+          rp.r = r;
+
+          const a = (1 - p) ** 2;
+          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = `rgba(236,211,164,${0.35 * a})`;
+          ctx.beginPath(); ctx.arc(rp.x, rp.y, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = `rgba(234,169,156,${0.18 * a})`;
+          ctx.beginPath(); ctx.arc(rp.x, rp.y, r * 0.82, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+
+      function frame(ms) {
+        const t = ms / 1000;
+        const dt = clamp(t - lastT, 0, 0.05);
+        lastT = t;
+
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        drawSky(t, dt);
+
+        if (ready) {
+          const prog = clamp((t - introStart) / Math.max(0.001, introEnd - introStart), 0, 1);
+          const comp = clamp((t - introEnd) / 2.5, 0, 1);
+          const bt = reduceMotion ? 0.4 : beat(t);
+          drawGlow(t, prog, comp, bt);
+          drawPhrases(t, dt, comp, bt);
+          drawRipples(t);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      // ───────────────────────────── input ─────────────────────────────
+
+      window.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; });
+      window.addEventListener("pointerdown", (e) => {
+        const t = performance.now() / 1000;
+        pointer = { x: e.clientX, y: e.clientY };
+        const isDouble = t - lastTap.t < 0.33 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40;
+        lastTap = { t: isDouble ? 0 : t, x: e.clientX, y: e.clientY };
+        if (!ready) return;
+        if (isDouble) { reweave(); return; }
+        ripples.push({ x: e.clientX, y: e.clientY, t0: t, r: 0 });
+      });
+      window.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") pointer = null; });
+      window.addEventListener("pointercancel", () => { pointer = null; });
+      document.addEventListener("pointerleave", () => { pointer = null; });
+      window.addEventListener("blur", () => { pointer = null; });
+
       window.addEventListener("resize", () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
           const widthChanged = window.innerWidth !== lastW;
           const heightChanged = Math.abs(window.innerHeight - lastH) > HEIGHT_JITTER_PX;
-          if (widthChanged || heightChanged) render({ animate: false });
+          setupCanvas();
+          if (widthChanged || heightChanged) {
+            makeParticles();
+            if (ready) weave("soft");
+          }
         }, RESIZE_DEBOUNCE_MS);
       });
 
-      document.body.addEventListener("click", () => render({ animate: true }));
+      // ───────────────────────────── start ─────────────────────────────
 
-      render({ animate: true });
+      setupCanvas();
+      makeParticles();
+      requestAnimationFrame(frame);
+
+      // Wait (briefly) for the typefaces so measurements are right, then weave.
+      const fontLoads = [
+        `900 100px ${SHAPE_FONT}`,
+        ...Object.keys(SCRIPTS).map((k) => {
+          const sample = PHRASES.filter((p) => p.script === k).map((p) => p.text).join(" ");
+          return [fontFor(SCRIPTS[k], 20), sample];
+        })
+      ].map((f) => (Array.isArray(f) ? document.fonts.load(f[0], f[1]) : document.fonts.load(f, TARGET)).catch(() => {}));
+
+      const timeout = new Promise((res) => setTimeout(res, 3500));
+      const fontsReady = document.fonts && document.fonts.load ? Promise.race([Promise.all(fontLoads), timeout]) : Promise.resolve();
+      fontsReady.then(() => weave(reduceMotion ? "soft" : "full"));
     })();
   </script>
 </body>
